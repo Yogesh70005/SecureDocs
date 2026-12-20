@@ -384,6 +384,59 @@ kbd { color: #aeb4be; font: 9px Arial, sans-serif; white-space: nowrap; }
 .modal-upload { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 19px; border: 1px dashed #cbd6ef; border-radius: 11px; color: #6988df; background: #f8faff; cursor: pointer; }
 .modal-upload strong { color: #58677f; font-size: 10px; }
 .modal-upload span { color: #a2aab7; font-size: 8px; }
+.tool-selected-file {
+  min-height: 72px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px;
+  border: 1px solid #dbe4f8;
+  border-radius: 12px;
+  color: #5d6674;
+  background: #f8faff;
+  text-align: left;
+}
+.tool-selected-file > div:nth-child(2) {
+  min-width: 0;
+  display: grid;
+  flex: 1;
+  gap: 4px;
+}
+.tool-selected-file strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #52617a;
+  font-size: 10px;
+}
+.tool-selected-file span {
+  color: #93a0b5;
+  font-size: 8px;
+}
+.tool-file-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  color: #6689e6;
+  background: #edf3ff;
+}
+.tool-selected-file > button {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: #929dac;
+  background: #eef2f8;
+}
+.tool-file-uploading .tool-file-icon {
+  background: #edf3ff;
+}
 .modal-file-select { display: grid; gap: 7px; margin-top: 14px; color: #8992a1; text-align: left; font-size: 9px; }
 .modal-file-select select { width: 100%; padding: 9px; border: 1px solid #e8ebf0; border-radius: 7px; color: #5d6674; background: #fff; font-size: 9px; }
 .modal-run { width: 100%; margin-top: 14px; padding: 10px; }

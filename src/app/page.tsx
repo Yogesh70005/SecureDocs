@@ -182,6 +182,8 @@ export default function Home() {
   const [reduceTransparency, setReduceTransparency] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [saveResultToLibrary, setSaveResultToLibrary] = useState(false);
+  const [toolUploadName, setToolUploadName] = useState("");
+  const [toolUploading, setToolUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const toolFileInput = useRef<HTMLInputElement>(null);
 
@@ -265,6 +267,7 @@ export default function Home() {
   const addFiles = async (
     selected: File[],
     source: "upload" | "tool" = "upload",
+    protectUpload = true,
   ): Promise<DocumentFile[]> => {
     setUploadProgress(0.08);
     const newFiles = selected.map((file, index) => {
@@ -290,10 +293,12 @@ export default function Home() {
     setFiles((current) => [...newFiles, ...current]);
     setActiveFolder("All files");
     setQuery("");
-    setDocumentPinFile(newFiles[0]);
-    setDocumentPinMode("create");
-    setDocumentPin("");
-    setDocumentPinError("");
+    if (protectUpload) {
+      setDocumentPinFile(newFiles[0]);
+      setDocumentPinMode("create");
+      setDocumentPin("");
+      setDocumentPinError("");
+    }
     showToast(`${selected.length} ${selected.length === 1 ? "file" : "files"} added to your library`);
     return newFiles;
   };
@@ -372,6 +377,8 @@ export default function Home() {
     if (tool === "OCR PDF") setSpaceMode("scanning");
     setSelectedTool(tool);
     setSelectedFileId("");
+    setToolUploadName("");
+    setToolUploading(false);
     setProcessing(false);
   };
 
@@ -379,9 +386,17 @@ export default function Home() {
     const selected = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (!selected.length) return;
-    addFiles(selected, "tool")
-      .then((addedFiles) => setSelectedFileId(String(addedFiles[0].id)))
+    setToolUploadName(selected[0].name);
+    setToolUploading(true);
+    addFiles(selected, "tool", false)
+      .then((addedFiles) => {
+        setSelectedFileId(String(addedFiles[0].id));
+        setToolUploading(false);
+        setToolUploadName(addedFiles[0].name);
+      })
       .catch((error: unknown) => {
+        setToolUploading(false);
+        setToolUploadName("");
         pulseSpace("error", 1300);
         showToast(error instanceof Error ? error.message : "Could not save your file.");
       });
@@ -484,6 +499,10 @@ export default function Home() {
     .slice(0, 2)
     .map((part: string) => part[0]?.toUpperCase())
     .join("") || "AM";
+
+  const selectedToolFile = files.find(
+    (file) => file.id === Number(selectedFileId),
+  );
 
   return (
     <main className="app-shell">
@@ -697,9 +716,30 @@ export default function Home() {
             <div className="modal-kicker">SECUREDOCS TOOLKIT</div>
             <h2 id="modal-title">{selectedTool}</h2>
             <p>Select a document to process. The result is downloaded automatically; choose separately whether to keep it in the library.</p>
-            <div className="modal-upload" onClick={() => toolFileInput.current?.click()}>
-              <Upload size={18} /><strong>Choose a file</strong><span>PDF, DOCX, JPG, PNG, or TXT</span>
-            </div>
+            {toolUploading ? (
+              <div className="tool-selected-file tool-file-uploading" role="status">
+                <div className="tool-file-icon"><span className="spinner" /></div>
+                <div><strong>{toolUploadName}</strong><span>Uploading document...</span></div>
+              </div>
+            ) : selectedToolFile ? (
+              <div className="tool-selected-file">
+                <div className="tool-file-icon"><FileText size={18} /></div>
+                <div><strong>{selectedToolFile.name}</strong><span>{selectedToolFile.size} · Ready to process</span></div>
+                <button
+                  type="button"
+                  aria-label="Remove selected document"
+                  onClick={() => {
+                    setSelectedFileId("");
+                    setToolUploadName("");
+                    setToolUploading(false);
+                  }}
+                ><X size={15} /></button>
+              </div>
+            ) : (
+              <div className="modal-upload" onClick={() => toolFileInput.current?.click()}>
+                <Upload size={18} /><strong>Choose a file</strong><span>PDF, DOCX, JPG, PNG, or TXT</span>
+              </div>
+            )}
             <label className="modal-file-select">
               <span>Or select from your library</span>
               <select value={selectedFileId} onChange={(event) => setSelectedFileId(event.target.value)}>
