@@ -17,11 +17,13 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { LiquidButton } from "@/components/ui/liquid-glass-button";
 import { pulseSpace } from "@/lib/space-store";
+import { GoogleAuthProvider, OAuthProvider, signInWithPopup } from "firebase/auth";
+import { getFirebaseAuth } from "@/lib/firebase/client";
 
 type AuthMode = "signin" | "signup" | "reset";
-type OAuthProvider = "google" | "apple" | "linkedin_oidc";
+type SocialProvider = "google" | "apple" | "linkedin_oidc";
 
-const providerLabels: Record<OAuthProvider, string> = {
+const providerLabels: Record<SocialProvider, string> = {
   apple: "Apple",
   google: "Google",
   linkedin_oidc: "LinkedIn",
@@ -135,34 +137,50 @@ export default function LoginPage() {
     }
   };
 
-  const signInWithProvider = async (provider: OAuthProvider) => {
+  const signInWithProvider = async (provider: SocialProvider) => {
     setBusy(true);
     setMessage("");
-    const timeoutId = window.setTimeout(() => {
-      setBusy(false);
-      setMessage("Provider sign-in is taking longer than expected. Please try again.");
-    }, 12000);
 
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider,
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback`,
-        },
-      });
-      if (error) throw error;
-      window.clearTimeout(timeoutId);
+      const firebaseAuth = getFirebaseAuth();
+      const firebaseProvider =
+        provider === "google"
+          ? new GoogleAuthProvider()
+          : provider === "apple"
+            ? new OAuthProvider("apple.com")
+            : new OAuthProvider("oidc.linkedin");
+
+      firebaseProvider.setCustomParameters?.({ prompt: "select_account" });
+      const result = await signInWithPopup(firebaseAuth, firebaseProvider);
+      if (!result.user) throw new Error("The provider returned no account.");
+
+      window.localStorage.setItem(
+        "securedocs-firebase-user",
+        JSON.stringify({
+          uid: result.user.uid,
+          email: result.user.email,
+          displayName: result.user.displayName,
+        }),
+      );
+      pulseSpace("secured", 1200);
+      router.push("/");
     } catch (error) {
-      window.clearTimeout(timeoutId);
       pulseSpace("error", 1300);
       const description =
         error instanceof Error ? error.message : "Could not start provider sign-in.";
-      setMessage(
-        description.includes("provider") && description.includes("enabled")
-          ? `${providerLabels[provider]} sign-in is not enabled in Supabase. Enable it in Authentication → Providers.`
-          : `${providerLabels[provider]} sign-in failed: ${description}`,
-      );
+      if (description.includes("unauthorized-domain")) {
+        setMessage(
+          `${providerLabels[provider]} sign-in needs Firebase domain authorization. Add 127.0.0.1, localhost and securedocs-phi.vercel.app in Firebase Authentication → Settings → Authorized domains.`,
+        );
+      } else if (description.includes("popup-blocked") || description.includes("cancelled-popup")) {
+        setMessage("The provider popup was blocked or closed. Allow popups and try again.");
+      } else if (description.includes("provider") && description.includes("enabled")) {
+        setMessage(
+          `${providerLabels[provider]} sign-in is not enabled in Firebase Authentication. Enable the provider in Firebase Console.`,
+        );
+      } else {
+        setMessage(`${providerLabels[provider]} sign-in failed: ${description}`);
+      }
       setBusy(false);
     }
   };

@@ -171,6 +171,7 @@ export default function Home() {
   const [newFolderName, setNewFolderName] = useState("");
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [authUser, setAuthUser] = useState<User | null>(null);
+  const [firebaseUserName, setFirebaseUserName] = useState("");
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [documentPinFile, setDocumentPinFile] = useState<DocumentFile | null>(null);
@@ -200,6 +201,18 @@ export default function Home() {
         }
       })
       .catch((error: unknown) => showToast(error instanceof Error ? error.message : "Could not load your saved documents."));
+  }, []);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("securedocs-firebase-user");
+    if (!saved) return;
+    try {
+      const user = JSON.parse(saved) as { displayName?: string; email?: string };
+      const name = user.displayName || user.email?.split("@")[0] || "";
+      window.setTimeout(() => setFirebaseUserName(name), 0);
+    } catch {
+      window.localStorage.removeItem("securedocs-firebase-user");
+    }
   }, []);
 
   useEffect(() => {
@@ -463,6 +476,7 @@ export default function Home() {
   const accountName: string =
     (typeof authUser?.user_metadata?.full_name === "string" && authUser.user_metadata.full_name) ||
     authUser?.email?.split("@")[0] ||
+    firebaseUserName ||
     "Alex Morgan";
   const accountInitials = accountName
     .split(/[\s._-]+/)
@@ -483,7 +497,7 @@ export default function Home() {
           else router.push("/login");
         }}>
           <div className="workspace-avatar">{accountInitials.slice(0, 1)}</div>
-          <span><strong>{accountName}</strong><small>{authUser ? "Personal workspace" : "Sign in to sync"}</small></span>
+          <span><strong>{accountName}</strong><small>{authUser || firebaseUserName ? "Personal workspace" : "Sign in to sync"}</small></span>
           <ChevronDown size={15} />
         </button>
         <LiquidButton className="upload-sidebar" onClick={() => fileInput.current?.click()}><Plus size={17} /> Upload files <span>⌘ U</span></LiquidButton>
@@ -520,7 +534,7 @@ export default function Home() {
           <button className="profile-row" onClick={() => {
             if (authUser) setIsAuthOpen(true);
             else router.push("/login");
-          }}><div className="profile-avatar">{accountInitials}</div><div><strong>{accountName}</strong><small>{authUser ? "SecureDocs account" : "Sign in"}</small></div><MoreHorizontal size={18} /></button>
+          }}><div className="profile-avatar">{accountInitials}</div><div><strong>{accountName}</strong><small>{authUser || firebaseUserName ? "SecureDocs account" : "Sign in"}</small></div><MoreHorizontal size={18} /></button>
         </div>
       </aside>
 
