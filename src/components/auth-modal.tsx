@@ -4,6 +4,11 @@ import { useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { CheckCircle2, KeyRound, LogOut, Mail, ShieldCheck, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_AUTH_EMAIL_NOTICE,
+  isEmailNotConfirmed,
+  resendSignupConfirmation,
+} from "@/lib/supabase/auth-email";
 import { LiquidButton } from "@/components/ui/liquid-glass-button";
 import { pulseSpace } from "@/lib/space-store";
 
@@ -25,12 +30,31 @@ export default function AuthModal({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [verificationEmail, setVerificationEmail] = useState("");
 
   if (!open) return null;
 
   const changeMode = (nextMode: "signin" | "signup" | "reset") => {
     setMode(nextMode);
     setMessage("");
+    setVerificationEmail("");
+  };
+
+  const resendVerification = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await resendSignupConfirmation(
+        email,
+        `${window.location.origin}/auth/callback`,
+      );
+      setMessage(`Verification email requested. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
+    } catch (error) {
+      pulseSpace("error", 1300);
+      setMessage(error instanceof Error ? error.message : "Could not resend the verification email.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -46,11 +70,12 @@ export default function AuthModal({
           redirectTo: `${window.location.origin}/auth/callback`,
         });
         if (error) throw error;
-        setMessage("Password reset instructions were sent to your email.");
+        setMessage(`Password reset email requested. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
         return;
       }
 
       if (mode === "signup") {
+        setVerificationEmail("");
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -60,11 +85,13 @@ export default function AuthModal({
         });
         if (error) throw error;
         if (data.session) {
+          setVerificationEmail("");
           onUserChange(data.user);
           pulseSpace("secured", 1200);
           setMessage("Your SecureDocs account is ready.");
         } else {
-          setMessage("Check your email to confirm your account.");
+          setVerificationEmail(email.trim());
+          setMessage(`Verification email requested. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
         }
         return;
       }
@@ -74,12 +101,18 @@ export default function AuthModal({
         password,
       });
       if (error) throw error;
+      setVerificationEmail("");
       onUserChange(data.user);
       pulseSpace("secured", 1200);
       setMessage("Signed in successfully.");
     } catch (error) {
       pulseSpace("error", 1300);
-      setMessage(error instanceof Error ? error.message : "Authentication failed.");
+      if (isEmailNotConfirmed(error)) {
+        setVerificationEmail(email.trim());
+        setMessage(`Confirm your email before signing in. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
+      } else {
+        setMessage(error instanceof Error ? error.message : "Authentication failed.");
+      }
     } finally {
       setBusy(false);
     }
@@ -180,6 +213,17 @@ export default function AuthModal({
               )}
 
               {message && <div className="auth-message">{message}</div>}
+
+              {verificationEmail && verificationEmail === email.trim() && (
+                <button
+                  type="button"
+                  className="auth-resend"
+                  onClick={() => void resendVerification()}
+                  disabled={busy}
+                >
+                  {busy ? "Sending..." : "Resend verification email"}
+                </button>
+              )}
 
               <LiquidButton className="primary-button auth-submit" type="submit" disabled={busy}>
                 {busy

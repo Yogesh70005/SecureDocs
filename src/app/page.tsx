@@ -42,7 +42,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
 import FolderComponent from "@/components/ui/folder-component";
@@ -50,6 +50,13 @@ import { LiquidButton } from "@/components/ui/liquid-glass-button";
 import AuthModal from "@/components/auth-modal";
 import { convertDocument, getFileKind } from "@/lib/document-conversion";
 import { loadDocuments, readDocument, saveDocument, updateDocument, type DocumentFile } from "@/lib/document-storage";
+import {
+  createCloudFolder,
+  loadCloudFolders,
+  loadCloudDocuments,
+  setCloudDocumentStarred,
+  uploadCloudDocument,
+} from "@/lib/cloud-documents";
 import { createClient } from "@/lib/supabase/client";
 import {
   pulseSpace,
@@ -128,7 +135,7 @@ function FileRow({
 }: {
   file: DocumentFile;
   onOpen: (file: DocumentFile) => void;
-  onStar: (id: number) => void;
+  onStar: (id: DocumentFile["id"]) => void;
 }) {
   return (
     <div className="file-row">
@@ -194,11 +201,21 @@ export default function Home() {
   const fileInput = useRef<HTMLInputElement>(null);
   const toolFileInput = useRef<HTMLInputElement>(null);
   const aiFileInput = useRef<HTMLInputElement>(null);
+  const cloudOwner = useRef<string | null>(null);
 
   const showToast = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 2800);
   };
+
+  const updateAuthUser = useCallback((user: User | null) => {
+    if (cloudOwner.current !== user?.id) {
+      cloudOwner.current = user?.id ?? null;
+      setFiles((current) => current.filter((file) => !file.storagePath));
+      setCustomFolders([]);
+    }
+    setAuthUser(user);
+  }, []);
 
   useEffect(() => {
     loadDocuments()
@@ -231,13 +248,41 @@ export default function Home() {
     }
 
     const supabase = createClient();
-    supabase.auth.getUser().then(({ data }) => setAuthUser(data.user));
+    supabase.auth.getUser().then(({ data, error }) => {
+      if (!error) updateAuthUser(data.user);
+    });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setAuthUser(session?.user ?? null);
+      updateAuthUser(session?.user ?? null);
     });
 
     return () => data.subscription.unsubscribe();
-  }, []);
+  }, [updateAuthUser]);
+
+  const authUserId = authUser?.id;
+
+  useEffect(() => {
+    if (!authUserId) return;
+    let active = true;
+    Promise.all([loadCloudDocuments(), loadCloudFolders()])
+      .then(([cloudFiles, folders]) => {
+        if (active) {
+          setFiles((current) => [
+            ...cloudFiles,
+            ...current.filter((file) => !file.storagePath),
+          ]);
+          setCustomFolders(folders);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          showToast(error instanceof Error ? error.message : "Could not load cloud documents.");
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authUserId]);
 
   useEffect(() => {
     const storedPreference = window.localStorage.getItem("securedocs-reduce-transparency") === "true";
@@ -265,12 +310,14 @@ export default function Home() {
 
   const filteredFiles = useMemo(() => files.filter((file) => {
     const isLibraryDocument =
-      file.source !== "tool" && file.source !== "converted";
+      file.source !== "tool" &&
+      file.source !== "converted" &&
+      (!authUser || file.source !== "mock");
     if (!isLibraryDocument) return false;
     const matchesSearch = file.name.toLowerCase().includes(query.toLowerCase());
     const matchesFolder = activeFolder === "All files" || (activeFolder === "Favorites" ? file.starred : file.folder === activeFolder);
     return matchesSearch && matchesFolder;
-  }), [files, query, activeFolder]);
+  }), [files, query, activeFolder, authUser]);
 
   const addFiles = async (
     selected: File[],
@@ -278,40 +325,59 @@ export default function Home() {
     protectUpload = true,
   ): Promise<DocumentFile[]> => {
     setUploadProgress(0.08);
-    const newFiles = selected.map((file, index) => {
-      const mb = file.size / (1024 * 1024);
-      return {
-        id: Date.now() + index,
-        name: file.name,
-        kind: getFileKind(file.name),
-        size: mb < 1 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${mb.toFixed(1)} MB`,
-        updated: "Just now",
-        folder: "Personal",
-        color: ["lavender", "blue", "green", "peach"][index % 4],
-        stored: true,
-        source,
-      };
-    });
-    await Promise.all(selected.map((file, index) => {
-      setUploadProgress((index + 1) / selected.length);
-      return saveDocument(newFiles[index], file);
-    }));
+    const newFiles: DocumentFile[] = [];
+    try {
+      for (let index = 0; index < selected.length; index += 1) {
+        const file = selected[index];
+        const mb = file.size / (1024 * 1024);
+        const localFile: DocumentFile = {
+          id: Date.now() + index,
+          name: file.name,
+          kind: getFileKind(file.name),
+          size: mb < 1 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${mb.toFixed(1)} MB`,
+          updated: "Just now",
+          folder: "Personal",
+          color: ["lavender", "blue", "green", "peach"][index % 4],
+          stored: true,
+          source,
+        };
+        const savedFile = authUser
+          ? await uploadCloudDocument(
+            file,
+            file.name,
+            authUser.id,
+            source,
+            source === "upload" && customFolders.includes(activeFolder)
+              ? activeFolder
+              : "Personal",
+          )
+          : (await saveDocument(localFile, file), localFile);
+        newFiles.push(savedFile);
+        setUploadProgress((index + 1) / selected.length);
+      }
+    } catch (error) {
+      if (newFiles.length) {
+        setFiles((current) => [...newFiles, ...current]);
+      }
+      throw error;
+    }
+
     setUploadProgress(1);
     window.setTimeout(() => setSpaceMode("idle"), 350);
     setFiles((current) => [...newFiles, ...current]);
     setActiveFolder("All files");
     setQuery("");
-    if (protectUpload) {
+    if (protectUpload && !authUser) {
       setDocumentPinFile(newFiles[0]);
       setDocumentPinMode("create");
       setDocumentPin("");
       setDocumentPinError("");
     }
-    showToast(
-      source === "tool"
+    showToast(protectUpload && authUser
+      ? "Cloud documents are protected by your account; PIN locking is available for local files."
+      : source === "tool"
         ? `${selected.length} ${selected.length === 1 ? "file is" : "files are"} ready for processing`
-        : `${selected.length} ${selected.length === 1 ? "file" : "files"} added to your library`,
-    );
+        : `${selected.length} ${selected.length === 1 ? "file" : "files"} ${authUser ? "uploaded to your private library" : "added to your library"}`);
     return newFiles;
   };
 
@@ -325,12 +391,17 @@ export default function Home() {
     });
   };
 
-  const toggleStar = (id: number) => {
+  const toggleStar = (id: DocumentFile["id"]) => {
     const updated = files.find((file) => file.id === id);
     if (!updated) return;
     const next = { ...updated, starred: !updated.starred };
     setFiles((current) => current.map((file) => file.id === id ? next : file));
-    if (next.stored) {
+    if (updated.storagePath && typeof id === "string") {
+      setCloudDocumentStarred(id, Boolean(next.starred)).catch((error: unknown) => {
+        setFiles((current) => current.map((file) => file.id === id ? updated : file));
+        showToast(error instanceof Error ? error.message : "Could not save this favorite.");
+      });
+    } else if (next.stored) {
       updateDocument(next).catch((error: unknown) => {
         showToast(error instanceof Error ? error.message : "Could not save this favorite.");
       });
@@ -346,6 +417,23 @@ export default function Home() {
       return;
     }
     setPreviewFile(file);
+  };
+
+  const downloadDocument = async (file: DocumentFile) => {
+    try {
+      const blob = await readDocument(file);
+      if (!blob) throw new Error("The document is not available in storage.");
+
+      const url = URL.createObjectURL(blob);
+      const link = window.document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Downloaded ${file.name}`);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Could not download this document.");
+    }
   };
 
   const submitDocumentPin = async () => {
@@ -444,7 +532,7 @@ export default function Home() {
   };
 
   const runAiTool = async () => {
-    const source = files.find((file) => file.id === Number(aiSelectedFileId));
+    const source = files.find((file) => String(file.id) === aiSelectedFileId);
     if (!source?.stored) {
       showToast("Choose a document before running this AI tool.");
       return;
@@ -458,7 +546,7 @@ export default function Home() {
     setAiProcessing(true);
     setAiOutput("");
     try {
-      const sourceBlob = await readDocument(source.id);
+      const sourceBlob = await readDocument(source);
       if (!sourceBlob) throw new Error("The selected document is missing from browser storage.");
       const extracted = await convertDocument(sourceBlob, source.name, "PDF to text");
       const text = await extracted.blob.text();
@@ -521,7 +609,7 @@ export default function Home() {
   };
 
   const runTool = async () => {
-    const source = files.find((file) => file.id === Number(selectedFileId));
+    const source = files.find((file) => String(file.id) === selectedFileId);
     if (!source?.stored) {
       showToast("Choose a file you uploaded to your library first.");
       return;
@@ -530,10 +618,10 @@ export default function Home() {
     setSpaceMode("scanning");
     const shouldSaveResult = saveResultToLibrary;
     try {
-      const sourceBlob = await readDocument(source.id);
+      const sourceBlob = await readDocument(source);
       if (!sourceBlob) throw new Error("The saved file is missing from this browser. Upload it again to continue.");
       const result = await convertDocument(sourceBlob, source.name, selectedTool);
-      const output: DocumentFile = {
+      let output: DocumentFile = {
         id: Date.now(),
         name: result.name,
         kind: result.kind,
@@ -547,12 +635,24 @@ export default function Home() {
         source: shouldSaveResult ? "upload" : "converted",
       };
       if (shouldSaveResult) {
-        await saveDocument(output, result.blob);
+        if (authUser) {
+          output = await uploadCloudDocument(
+            result.blob,
+            result.name,
+            authUser.id,
+            "upload",
+            customFolders.includes(source.folder) ? source.folder : "Personal",
+          );
+        } else {
+          await saveDocument(output, result.blob);
+        }
         setFiles((current) => [output, ...current]);
-        setDocumentPinFile(output);
-        setDocumentPinMode("create");
-        setDocumentPin("");
-        setDocumentPinError("");
+        if (!authUser) {
+          setDocumentPinFile(output);
+          setDocumentPinMode("create");
+          setDocumentPin("");
+          setDocumentPinError("");
+        }
         setShowDocumentLibrary(true);
         setActiveFolder("All files");
       }
@@ -581,7 +681,7 @@ export default function Home() {
     }
   };
 
-  const createFolder = () => {
+  const createFolder = async () => {
     const name = newFolderName.trim();
     if (!name) {
       showToast("Enter a folder name first.");
@@ -590,6 +690,14 @@ export default function Home() {
     if (["All files", "Favorites", "Marketing", "Work", "Finance", "Legal", "Personal", ...customFolders].some((folder) => folder.toLowerCase() === name.toLowerCase())) {
       showToast("A folder with that name already exists.");
       return;
+    }
+    if (authUser) {
+      try {
+        await createCloudFolder(name);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "Could not create this folder.");
+        return;
+      }
     }
     setCustomFolders((current) => [...current, name]);
     setNewFolderName("");
@@ -619,7 +727,7 @@ export default function Home() {
     .join("") || "AM";
 
   const selectedToolFile = files.find(
-    (file) => file.id === Number(selectedFileId),
+    (file) => String(file.id) === selectedFileId,
   );
 
   return (
@@ -725,7 +833,7 @@ export default function Home() {
                 <div className="hero-copy">
                   <div className="hero-pill"><Sparkles size={13} /> YOUR DOCUMENTS, IN SYNC</div>
                   <h2>A little more organized.<br /><span>A lot more peace of mind.</span></h2>
-                  <p>Your files stay in this browser, ready whenever you are.</p>
+                  <p>{authUser ? "Your documents are stored in your private account." : "Your files stay in this browser, ready whenever you are."}</p>
                   <LiquidButton className="hero-button" onClick={() => fileInput.current?.click()}><Upload size={15} /> Add a document <ArrowRight size={15} /></LiquidButton>
                 </div>
                 <div className="hero-art" aria-hidden="true">
@@ -735,7 +843,7 @@ export default function Home() {
                   <div className="floating-lock"><LockKeyhole size={17} /></div>
                   <div className="floating-check"><Check size={15} /></div>
                 </div>
-                <div className="hero-footnote"><ShieldCheck size={13} /> Stored locally on this device</div>
+                <div className="hero-footnote"><ShieldCheck size={13} /> {authUser ? "Stored privately in your account" : "Stored locally on this device"}</div>
               </section>
 
               <section className="stat-grid" aria-label="Workspace overview">
@@ -804,7 +912,7 @@ export default function Home() {
           {section === "Security" && (
             <div className="subpage">
               <div className="subpage-intro"><div className="eyebrow"><span className="eyebrow-dot" /> PRIVACY IS BUILT IN</div><h1>Your security, at a glance.</h1><p>Know what’s protected and stay in control of your documents.</p></div>
-              <div className="security-banner"><div className="security-banner-icon"><ShieldCheck size={25} /></div><div><span>LOCAL-FIRST STORAGE</span><h2>Your files stay on this device.</h2><p>This prototype does not upload, sync, or encrypt your documents.</p></div><div className="security-score"><strong>Local</strong><span>browser storage</span></div></div>
+              <div className="security-banner"><div className="security-banner-icon"><ShieldCheck size={25} /></div><div><span>{authUser ? "PRIVATE CLOUD STORAGE" : "LOCAL-FIRST STORAGE"}</span><h2>{authUser ? "Your library syncs to your account." : "Your files stay on this device."}</h2><p>{authUser ? "Uploaded files are stored privately and linked to your account." : "This prototype does not upload, sync, or encrypt your documents."}</p></div><div className="security-score"><strong>{authUser ? "Private" : "Local"}</strong><span>{authUser ? "account storage" : "browser storage"}</span></div></div>
               <div className="security-grid">
                 {[
                   { icon: HardDrive, title: "Browser storage", detail: "Documents stay locally; protected files require their PIN to open.", status: "Local", color: "blue" },
@@ -813,7 +921,7 @@ export default function Home() {
                   { icon: Activity, title: "Recent activity", detail: "Audit logging needs the backend.", status: "Preview", color: "peach" },
                 ].map(({ icon: Icon, title, detail, status, color }) => <div className="security-card" key={title}><div className={`security-card-icon ${color}`}><Icon size={19} /></div><div><strong>{title}</strong><p>{detail}</p></div><button onClick={() => showToast(`${title}: ${status === "Active" ? "enabled" : "settings opened"}`)}>{status}{status === "Active" && <Check size={13} />}</button></div>)}
               </div>
-              <div className="security-note"><ShieldCheck size={17} /><span><strong>Local processing.</strong> Current conversions run in your browser; cloud security and AI features are not connected.</span><button onClick={() => showToast("Privacy details opened")}>Learn about privacy <ArrowRight size={14} /></button></div>
+              <div className="security-note"><ShieldCheck size={17} /><span><strong>{authUser ? "Cloud library." : "Local processing."}</strong> {authUser ? "Signed-in uploads use private cloud storage; conversions still run in your browser, and AI/translation are not connected." : "Conversions run in your browser; cloud storage and AI features are not connected."}</span><button onClick={() => showToast("Privacy details opened")}>Learn about privacy <ArrowRight size={14} /></button></div>
             </div>
           )}
 
@@ -908,7 +1016,7 @@ export default function Home() {
               <div className="tool-selected-file">
                 <div className="tool-file-icon"><FileText size={18} /></div>
                 <div>
-                  <strong>{aiUploadName || files.find((file) => file.id === Number(aiSelectedFileId))?.name}</strong>
+                  <strong>{aiUploadName || files.find((file) => String(file.id) === aiSelectedFileId)?.name}</strong>
                   <span>Document ready for AI processing</span>
                 </div>
                 <button
@@ -970,7 +1078,40 @@ export default function Home() {
         </div>
       )}
 
-      {previewFile && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewFile(null); }}><section className="preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title"><div className="preview-modal-top"><div><span className="modal-kicker">DOCUMENT PREVIEW</span><h2 id="preview-title">{previewFile.name}</h2></div><button className="modal-close" aria-label="Close preview" onClick={() => setPreviewFile(null)}><X size={18} /></button></div><div className="preview-stage"><FileArtwork file={previewFile} /><div className="preview-paper"><div className="preview-paper-title" /><div className="preview-paper-subtitle" /><div className="preview-paper-line" /><div className="preview-paper-line" /><div className="preview-paper-line short" /><div className="preview-paper-block" /><div className="preview-paper-line" /><div className="preview-paper-line short" /></div></div><div className="preview-modal-bottom"><span><LockKeyhole size={14} /> Private to you</span><div><button className="secondary-button" onClick={() => { setPreviewFile(null); showToast("Download started"); }}><ArrowDownToLine size={15} /> Download</button><LiquidButton className="primary-button" onClick={() => { const name = previewFile.name; setPreviewFile(null); openTool(`Edit ${name}`); }}>Open document <ArrowRight size={14} /></LiquidButton></div></div></section></div>}
+      {previewFile && (
+        <div className="modal-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setPreviewFile(null);
+        }}>
+          <section className="preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+            <div className="preview-modal-top">
+              <div><span className="modal-kicker">DOCUMENT PREVIEW</span><h2 id="preview-title">{previewFile.name}</h2></div>
+              <button className="modal-close" aria-label="Close preview" onClick={() => setPreviewFile(null)}><X size={18} /></button>
+            </div>
+            <div className="preview-stage">
+              <FileArtwork file={previewFile} />
+              <div className="preview-paper">
+                <div className="preview-paper-title" /><div className="preview-paper-subtitle" />
+                <div className="preview-paper-line" /><div className="preview-paper-line" />
+                <div className="preview-paper-line short" /><div className="preview-paper-block" />
+                <div className="preview-paper-line" /><div className="preview-paper-line short" />
+              </div>
+            </div>
+            <div className="preview-modal-bottom">
+              <span><LockKeyhole size={14} /> Private to you</span>
+              <div>
+                <button className="secondary-button" onClick={() => void downloadDocument(previewFile)}>
+                  <ArrowDownToLine size={15} /> Download
+                </button>
+                <LiquidButton className="primary-button" onClick={() => {
+                  const name = previewFile.name;
+                  setPreviewFile(null);
+                  openTool(`Edit ${name}`);
+                }}>Open document <ArrowRight size={14} /></LiquidButton>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
 
       {documentPinFile && (
         <div className="modal-backdrop" onMouseDown={(event) => {
@@ -1060,7 +1201,7 @@ export default function Home() {
         open={isAuthOpen}
         user={authUser}
         onClose={() => setIsAuthOpen(false)}
-        onUserChange={(user) => setAuthUser(user)}
+        onUserChange={updateAuthUser}
       />
 
       {toast && <div className="toast-message" role="status"><CheckCircle2 size={17} />{toast}<button aria-label="Dismiss notification" onClick={() => setToast("")}><X size={14} /></button></div>}

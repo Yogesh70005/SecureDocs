@@ -1,17 +1,21 @@
+import { readCloudDocument } from "@/lib/cloud-documents";
+
 export type FileKind = "PDF" | "DOCX" | "XLSX" | "JPG" | "PNG" | "ZIP" | "TXT";
 
 export type DocumentFile = {
-  id: number;
+  id: number | string;
   name: string;
   kind: FileKind;
   size: string;
   updated: string;
   folder: string;
+  folderId?: string;
   color: string;
   starred?: boolean;
   pages?: number;
   stored?: boolean;
   pinHash?: string;
+  storagePath?: string;
   source?: "upload" | "tool" | "converted" | "mock";
 };
 
@@ -57,10 +61,17 @@ export async function loadDocuments(): Promise<DocumentFile[]> {
   });
 }
 
-export async function readDocument(id: number): Promise<Blob | undefined> {
+export async function readDocument(
+  file: Pick<DocumentFile, "id" | "storagePath">,
+): Promise<Blob | undefined> {
+  if (file.storagePath) return readCloudDocument(file.storagePath);
+  if (typeof file.id !== "number") {
+    throw new Error("This document is missing its local storage record.");
+  }
+
   const database = await openDatabase();
   const record = await new Promise<StoredDocument | undefined>((resolve, reject) => {
-    const request = database.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(id);
+    const request = database.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(file.id);
     request.onsuccess = () => resolve(request.result as StoredDocument | undefined);
     request.onerror = () => reject(request.error ?? new Error("Could not read the selected document."));
   });
@@ -69,7 +80,10 @@ export async function readDocument(id: number): Promise<Blob | undefined> {
 }
 
 export async function updateDocument(file: DocumentFile): Promise<void> {
-  const blob = await readDocument(file.id);
+  if (file.storagePath || typeof file.id !== "number") {
+    throw new Error("Cloud document metadata must be updated through the document API.");
+  }
+  const blob = await readDocument(file);
   if (!blob) return;
   await saveDocument(file, blob);
 }

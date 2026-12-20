@@ -15,6 +15,11 @@ import {
   Sun,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  DEFAULT_AUTH_EMAIL_NOTICE,
+  isEmailNotConfirmed,
+  resendSignupConfirmation,
+} from "@/lib/supabase/auth-email";
 import { LiquidButton } from "@/components/ui/liquid-glass-button";
 import { pulseSpace } from "@/lib/space-store";
 import {
@@ -43,6 +48,7 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [verificationEmail, setVerificationEmail] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
@@ -112,6 +118,24 @@ export default function LoginPage() {
   const changeMode = (nextMode: AuthMode) => {
     setMode(nextMode);
     setMessage("");
+    setVerificationEmail("");
+  };
+
+  const resendVerification = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await resendSignupConfirmation(
+        email,
+        `${window.location.origin}/auth/callback`,
+      );
+      setMessage(`Verification email requested. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
+    } catch (error) {
+      pulseSpace("error", 1300);
+      setMessage(error instanceof Error ? error.message : "Could not resend the verification email.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -127,12 +151,13 @@ export default function LoginPage() {
           redirectTo: `${window.location.origin}/auth/callback`,
         });
         if (error) throw error;
-        setMessage("Password reset instructions were sent to your email.");
+        setMessage(`Password reset email requested. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
         pulseSpace("secured", 1200);
         return;
       }
 
       if (mode === "signup") {
+        setVerificationEmail("");
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
@@ -142,10 +167,12 @@ export default function LoginPage() {
         });
         if (error) throw error;
         if (data.session) {
+          setVerificationEmail("");
           pulseSpace("secured", 1200);
           router.push("/");
         } else {
-          setMessage("Check your email to confirm your account.");
+          setVerificationEmail(email.trim());
+          setMessage(`Verification email requested. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
           pulseSpace("secured", 1200);
         }
         return;
@@ -157,6 +184,7 @@ export default function LoginPage() {
       });
       if (error) throw error;
 
+      setVerificationEmail("");
       pulseSpace("secured", 1200);
       window.localStorage.setItem(
         "securedocs-remember-email",
@@ -165,7 +193,12 @@ export default function LoginPage() {
       router.push("/");
     } catch (error) {
       pulseSpace("error", 1300);
-      setMessage(error instanceof Error ? error.message : "Authentication failed.");
+      if (isEmailNotConfirmed(error)) {
+        setVerificationEmail(email.trim());
+        setMessage(`Confirm your email before signing in. ${DEFAULT_AUTH_EMAIL_NOTICE}`);
+      } else {
+        setMessage(error instanceof Error ? error.message : "Authentication failed.");
+      }
     } finally {
       setBusy(false);
     }
@@ -332,6 +365,17 @@ export default function LoginPage() {
           )}
 
           {message && <div className="login-message" role="status">{message}</div>}
+
+          {verificationEmail && verificationEmail === email.trim() && (
+            <button
+              type="button"
+              className="login-resend"
+              onClick={() => void resendVerification()}
+              disabled={busy}
+            >
+              {busy ? "Sending..." : "Resend verification email"}
+            </button>
+          )}
 
           <LiquidButton className="login-submit" type="submit" disabled={busy}>
             {busy ? (

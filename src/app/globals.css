@@ -1138,6 +1138,23 @@ body[data-theme="dark"] .save-result-toggle {
   font-size: 9px;
   line-height: 1.45;
 }
+.login-resend,
+.auth-resend {
+  justify-self: center;
+  padding: 3px;
+  border: 0;
+  color: #587bc8;
+  background: transparent;
+  font-size: 9px;
+  font-weight: 650;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.login-resend:disabled,
+.auth-resend:disabled {
+  cursor: wait;
+  opacity: .6;
+}
 .login-spinner {
   width: 13px;
   height: 13px;
