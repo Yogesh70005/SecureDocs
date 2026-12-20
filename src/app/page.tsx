@@ -189,8 +189,11 @@ export default function Home() {
   const [aiQuery, setAiQuery] = useState("");
   const [aiOutput, setAiOutput] = useState("");
   const [aiProcessing, setAiProcessing] = useState(false);
+  const [aiUploadName, setAiUploadName] = useState("");
+  const [aiUploading, setAiUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const toolFileInput = useRef<HTMLInputElement>(null);
+  const aiFileInput = useRef<HTMLInputElement>(null);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -417,6 +420,26 @@ export default function Home() {
         setToolUploadName("");
         pulseSpace("error", 1300);
         showToast(error instanceof Error ? error.message : "Could not save your file.");
+      });
+  };
+
+  const handleAiUpload = (event: ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!selected.length) return;
+    setAiUploadName(selected[0].name);
+    setAiUploading(true);
+    setAiOutput("");
+    addFiles(selected, "tool", false)
+      .then((addedFiles) => {
+        setAiSelectedFileId(String(addedFiles[0].id));
+        setAiUploading(false);
+        setAiUploadName(addedFiles[0].name);
+      })
+      .catch((error: unknown) => {
+        setAiUploading(false);
+        setAiUploadName("");
+        setAiOutput(error instanceof Error ? error.message : "Could not upload the AI document.");
       });
   };
 
@@ -800,6 +823,7 @@ export default function Home() {
 
       <input ref={fileInput} className="visually-hidden" type="file" multiple accept=".pdf,.doc,.docx,.odt,.ods,.odp,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.webp,.tiff,.heic,.txt,.rtf,.html,.epub,.zip" onChange={handleUpload} />
       <input ref={toolFileInput} className="visually-hidden" type="file" accept=".pdf,.docx,.jpg,.jpeg,.png,.txt" onChange={handleToolUpload} />
+      <input ref={aiFileInput} className="visually-hidden" type="file" accept=".pdf,.docx,.txt" onChange={handleAiUpload} />
 
       {selectedTool && (
         <div className="modal-backdrop" onMouseDown={(event) => {
@@ -874,6 +898,40 @@ export default function Home() {
             <div className="modal-kicker">SECUREDOCS AI WORKSPACE</div>
             <h2 id="ai-modal-title">{aiTool}</h2>
             <p>Use readable PDF text from a document. Cloud AI translation and generative providers are not simulated.</p>
+
+            {aiUploading ? (
+              <div className="tool-selected-file tool-file-uploading" role="status">
+                <div className="tool-file-icon"><span className="spinner" /></div>
+                <div><strong>{aiUploadName}</strong><span>Uploading document...</span></div>
+              </div>
+            ) : aiSelectedFileId ? (
+              <div className="tool-selected-file">
+                <div className="tool-file-icon"><FileText size={18} /></div>
+                <div>
+                  <strong>{aiUploadName || files.find((file) => file.id === Number(aiSelectedFileId))?.name}</strong>
+                  <span>Document ready for AI processing</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Remove selected AI document"
+                  onClick={() => {
+                    setAiSelectedFileId("");
+                    setAiUploadName("");
+                    setAiOutput("");
+                  }}
+                ><X size={15} /></button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="ai-upload-card"
+                onClick={() => aiFileInput.current?.click()}
+              >
+                <span className="ai-upload-icon"><Upload size={20} /></span>
+                <strong>Upload a document</strong>
+                <small>PDF, DOCX, or TXT</small>
+              </button>
+            )}
 
             <label className="modal-file-select">
               <span>Select from your library</span>

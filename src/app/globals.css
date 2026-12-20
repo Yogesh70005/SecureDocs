@@ -457,6 +457,30 @@ kbd { color: #aeb4be; font: 9px Arial, sans-serif; white-space: nowrap; }
 .ai-output { max-height: 260px; overflow-y: auto; margin-top: 14px; padding: 12px; border: 1px solid #e7edf5; border-radius: 10px; background: #f8faff; text-align: left; }
 .ai-output > span { color: #8b96a8; font-size: 8px; font-weight: 700; letter-spacing: 1px; }
 .ai-output pre { margin: 8px 0 0; white-space: pre-wrap; color: #596274; font: inherit; font-size: 10px; line-height: 1.6; }
+.ai-upload-card {
+  width: 100%;
+  min-height: 86px;
+  display: grid;
+  place-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  border: 1px dashed #cbd6ef;
+  border-radius: 12px;
+  color: #6988df;
+  background: #f8faff;
+  cursor: pointer;
+}
+.ai-upload-card strong { color: #58677f; font-size: 10px; }
+.ai-upload-card small { color: #9aa7bb; font-size: 8px; }
+.ai-upload-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: #6689e6;
+  background: #edf3ff;
+}
 .modal-file-select { display: grid; gap: 7px; margin-top: 14px; color: #8992a1; text-align: left; font-size: 9px; }
 .modal-file-select select { width: 100%; padding: 9px; border: 1px solid #e8ebf0; border-radius: 7px; color: #5d6674; background: #fff; font-size: 9px; }
 .modal-run { width: 100%; margin-top: 14px; padding: 10px; }
