@@ -299,7 +299,11 @@ export default function Home() {
       setDocumentPin("");
       setDocumentPinError("");
     }
-    showToast(`${selected.length} ${selected.length === 1 ? "file" : "files"} added to your library`);
+    showToast(
+      source === "tool"
+        ? `${selected.length} ${selected.length === 1 ? "file is" : "files are"} ready for processing`
+        : `${selected.length} ${selected.length === 1 ? "file" : "files"} added to your library`,
+    );
     return newFiles;
   };
 
