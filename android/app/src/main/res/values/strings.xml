@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SecureDocs</string>
+    <string name="title_activity_main">SecureDocs</string>
+    <string name="package_name">com.securedocs.app</string>
+    <string name="custom_url_scheme">com.securedocs.app</string>
+</resources>

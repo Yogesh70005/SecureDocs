@@ -1,0 +1,324 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LockKeyhole,
+  Mail,
+  Moon,
+  ShieldCheck,
+  Sun,
+} from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { LiquidButton } from "@/components/ui/liquid-glass-button";
+import { pulseSpace } from "@/lib/space-store";
+
+type AuthMode = "signin" | "signup" | "reset";
+type OAuthProvider = "google" | "apple" | "linkedin_oidc";
+
+const providerLabels: Record<OAuthProvider, string> = {
+  apple: "Apple",
+  google: "Google",
+  linkedin_oidc: "LinkedIn",
+};
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<AuthMode>("signin");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+
+  useEffect(() => {
+    const savedTheme = window.localStorage.getItem("securedocs-theme");
+    const rememberedEmail = window.localStorage.getItem("securedocs-remember-email");
+    const authError = new URLSearchParams(window.location.search).get("authError");
+    if (authError) {
+      window.setTimeout(() => {
+        setMessage(
+          authError === "missing-config"
+            ? "Supabase authentication is not configured completely."
+            : "Social sign-in could not be completed. Please try again.",
+        );
+      }, 0);
+    }
+    if (rememberedEmail) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setEmail(rememberedEmail);
+      setRememberMe(true);
+    }
+    const nextTheme =
+      savedTheme === "dark" ||
+      (!savedTheme &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches)
+        ? "dark"
+        : "light";
+    setTheme(nextTheme);
+    document.body.dataset.theme = nextTheme;
+  }, []);
+
+  const toggleTheme = () => {
+    const nextTheme = theme === "light" ? "dark" : "light";
+    setTheme(nextTheme);
+    document.body.dataset.theme = nextTheme;
+    window.localStorage.setItem("securedocs-theme", nextTheme);
+  };
+
+  const changeMode = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setMessage("");
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+
+    try {
+      const supabase = createClient();
+
+      if (mode === "reset") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        });
+        if (error) throw error;
+        setMessage("Password reset instructions were sent to your email.");
+        pulseSpace("secured", 1200);
+        return;
+      }
+
+      if (mode === "signup") {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            emailRedirectTo: `${window.location.origin}/auth/callback`,
+          },
+        });
+        if (error) throw error;
+        if (data.session) {
+          pulseSpace("secured", 1200);
+          router.push("/");
+        } else {
+          setMessage("Check your email to confirm your account.");
+          pulseSpace("secured", 1200);
+        }
+        return;
+      }
+
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) throw error;
+
+      pulseSpace("secured", 1200);
+      window.localStorage.setItem(
+        "securedocs-remember-email",
+        rememberMe ? email.trim() : "",
+      );
+      router.push("/");
+    } catch (error) {
+      pulseSpace("error", 1300);
+      setMessage(error instanceof Error ? error.message : "Authentication failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const signInWithProvider = async (provider: OAuthProvider) => {
+    setBusy(true);
+    setMessage("");
+    const timeoutId = window.setTimeout(() => {
+      setBusy(false);
+      setMessage("Provider sign-in is taking longer than expected. Please try again.");
+    }, 12000);
+
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) throw error;
+      window.clearTimeout(timeoutId);
+    } catch (error) {
+      window.clearTimeout(timeoutId);
+      pulseSpace("error", 1300);
+      const description =
+        error instanceof Error ? error.message : "Could not start provider sign-in.";
+      setMessage(
+        description.includes("provider") && description.includes("enabled")
+          ? `${providerLabels[provider]} sign-in is not enabled in Supabase. Enable it in Authentication → Providers.`
+          : `${providerLabels[provider]} sign-in failed: ${description}`,
+      );
+      setBusy(false);
+    }
+  };
+
+  const heading =
+    mode === "signup"
+      ? "Create your account"
+      : mode === "reset"
+        ? "Reset your password"
+        : "Welcome back";
+
+  const subtitle =
+    mode === "signup"
+      ? "Create a secure place for every document."
+      : mode === "reset"
+        ? "We will send a secure reset link to your email."
+        : "Please enter your details to sign in.";
+
+  return (
+    <main className="login-screen">
+      <div className="login-actions">
+        <button
+          type="button"
+          className="login-icon-button"
+          aria-label="Go back"
+          onClick={() => {
+            router.push("/");
+          }}
+        >
+          <ArrowLeft size={18} />
+        </button>
+        <button
+          type="button"
+          className="login-icon-button"
+          aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+          onClick={toggleTheme}
+        >
+          {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+        </button>
+      </div>
+
+      <section className="login-card" aria-labelledby="login-title">
+        <div className="login-brand" aria-label="SecureDocs">
+          <ShieldCheck size={23} strokeWidth={2} />
+        </div>
+
+        <div className="login-heading">
+          <span className="login-kicker">SECUREDOCS</span>
+          <h1 id="login-title">{heading}</h1>
+          <p>{subtitle}</p>
+        </div>
+
+        {mode !== "reset" && (
+          <div className="login-providers" aria-label="Social sign-in">
+            <button type="button" onClick={() => void signInWithProvider("apple")} disabled={busy}>
+              <span className="provider-mark provider-apple" aria-hidden="true">A</span>
+              Apple
+            </button>
+            <button type="button" onClick={() => void signInWithProvider("google")} disabled={busy}>
+              <span className="provider-mark provider-google" aria-hidden="true">G</span>
+              Google
+            </button>
+            <button type="button" onClick={() => void signInWithProvider("linkedin_oidc")} disabled={busy}>
+              <span className="provider-mark provider-linkedin" aria-hidden="true">in</span>
+              LinkedIn
+            </button>
+          </div>
+        )}
+
+        {mode !== "reset" && <div className="login-divider"><span>OR</span></div>}
+
+        <form className="login-form" onSubmit={submit}>
+          <label>
+            <span>Email address</span>
+            <div className="login-input">
+              <Mail size={16} />
+              <input
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+                autoComplete="email"
+                required
+              />
+            </div>
+          </label>
+
+          {mode !== "reset" && (
+            <label>
+              <span>Password</span>
+              <div className="login-input">
+                <LockKeyhole size={16} />
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder={mode === "signup" ? "Create a strong password" : "Enter your password"}
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  minLength={6}
+                  required
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </label>
+          )}
+
+          {mode === "signin" && (
+            <div className="login-options">
+              <label className="remember-option">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(event) => setRememberMe(event.target.checked)}
+                />
+                <span><Check size={11} /></span>
+                Remember me
+              </label>
+              <button type="button" onClick={() => changeMode("reset")}>Forgot password?</button>
+            </div>
+          )}
+
+          {message && <div className="login-message" role="status">{message}</div>}
+
+          <LiquidButton className="login-submit" type="submit" disabled={busy}>
+            {busy ? (
+              <><span className="login-spinner" /> Please wait...</>
+            ) : (
+              <><KeyRound size={16} />{mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send reset link"}</>
+            )}
+          </LiquidButton>
+        </form>
+
+        <div className="login-switch">
+          {mode === "signin" && (
+            <>Don&apos;t have an account yet? <button type="button" onClick={() => changeMode("signup")}>Sign up</button></>
+          )}
+          {mode === "signup" && (
+            <>Already have an account? <button type="button" onClick={() => changeMode("signin")}>Sign in</button></>
+          )}
+          {mode === "reset" && (
+            <button type="button" onClick={() => changeMode("signin")}>Back to sign in</button>
+          )}
+        </div>
+
+        <div className="login-security-note">
+          <ShieldCheck size={13} />
+          <span>Private access protected by SecureDocs</span>
+        </div>
+      </section>
+    </main>
+  );
+}

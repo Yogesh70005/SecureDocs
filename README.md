@@ -1,36 +1,44 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SecureDocs
 
-## Getting Started
+SecureDocs is a responsive, frontend-first document library and PDF toolkit. It uses Next.js, React, TypeScript, Tailwind CSS, Lucide icons, and the requested shadcn folder component.
 
-First, run the development server:
+## Supabase setup
+
+The Supabase client foundation and a private, per-user database/storage schema are included. Authentication and cloud document storage are not connected to the UI yet. To configure the project:
+
+1. Create a Supabase project.
+2. Copy `.env.example` to `.env.local`.
+3. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from the Supabase project API settings.
+4. In Supabase Dashboard, open **SQL Editor**, create a query, paste the contents of `supabase/migrations/20261220140700_initial_schema.sql`, and run it.
+5. Restart the Next.js dev server.
+
+Use the publishable key only. Never put a Supabase secret or service-role key in a `NEXT_PUBLIC_*` variable or in browser code.
+
+The app now includes Supabase proxy session refresh and the `/auth/callback` route for email or OAuth sign-in. The login UI and cloud library migration remain separate steps.
+
+## Run locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Prototype screens
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- **Library:** mock examples plus real user uploads, folder/favorites filtering, search, preview, and grid/list views. User files persist in this browser using IndexedDB. This local prototype does not encrypt, sync, or back up those files.
+- **PDF tools:** searchable catalog with working client-side PDF-to-text, PDF-to-DOCX, first-page PDF-to-JPG, JPG/PNG-to-PDF, DOCX-to-text, and text-to-PDF conversions. Results download and are saved back to the library.
+- **Security:** account security overview and settings entry points.
+- **Developer:** sample API usage and mock API-key management.
+- **Folders:** create folders with the animated folder component.
+- **Document PIN protection:** uploads and converted documents can be protected with a 4–6 digit PIN. The PIN is stored as a hash, and the document requires PIN verification before previewing.
 
-## Learn More
+The app remains a local frontend MVP: sample content, accounts, API keys, and security settings are mock data. Uploaded documents and converted results are stored only in the current browser profile, not synced or backed up. More advanced operations (such as merge, OCR, signing, protected PDF handling, and Office-to-PDF) need the SecureDocs backend and are reported as unavailable rather than shown as successful.
 
-To learn more about Next.js, take a look at the following resources:
+## Checks
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+npm run lint
+npm run build
+```
