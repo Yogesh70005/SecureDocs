@@ -2,6 +2,24 @@
 
 SecureDocs is a responsive, frontend-first document library and PDF toolkit. It uses Next.js, React, TypeScript, Tailwind CSS, Lucide icons, and the requested shadcn folder component.
 
+## Web app and Android
+
+[![Open SecureDocs](https://img.shields.io/badge/Open-SecureDocs-4779ef?style=for-the-badge)](https://securedocs-phi.vercel.app)
+[![Download Android APK](https://img.shields.io/badge/Download-Android%20APK-527df0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Yogesh70005/SecureDocs/releases/download/v1.0.0/app-debug.apk)
+
+- Production web app: https://securedocs-phi.vercel.app
+- Android install: open the production app in Chrome, then use **Install app**.
+- A native Android wrapper is included in `android/`; it loads the production Vercel URL instead of `localhost`.
+
+To build a debug APK:
+
+```bash
+npm run android:sync
+npm run android:apk
+```
+
+The APK is generated under `android/app/build/outputs/apk/debug/app-debug.apk`.
+
 ## Supabase setup
 
 The Supabase client foundation and a private, per-user database/storage schema are included. Authentication and cloud document storage are not connected to the UI yet. To configure the project:
