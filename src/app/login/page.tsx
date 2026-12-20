@@ -17,7 +17,12 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { LiquidButton } from "@/components/ui/liquid-glass-button";
 import { pulseSpace } from "@/lib/space-store";
-import { GoogleAuthProvider, OAuthProvider, signInWithPopup } from "firebase/auth";
+import {
+  GoogleAuthProvider,
+  OAuthProvider,
+  getRedirectResult,
+  signInWithRedirect,
+} from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase/client";
 
 type AuthMode = "signin" | "signup" | "reset";
@@ -66,6 +71,35 @@ export default function LoginPage() {
         : "light";
     setTheme(nextTheme);
     document.body.dataset.theme = nextTheme;
+
+    const firebaseAuth = getFirebaseAuth();
+    getRedirectResult(firebaseAuth)
+      .then((result) => {
+        if (!result?.user) return;
+        window.localStorage.setItem(
+          "securedocs-firebase-user",
+          JSON.stringify({
+            uid: result.user.uid,
+            email: result.user.email,
+            displayName: result.user.displayName,
+          }),
+        );
+        pulseSpace("secured", 1200);
+        router.push("/");
+      })
+      .catch((error: unknown) => {
+        const description = error instanceof Error ? error.message : "";
+        if (!description) return;
+        window.setTimeout(() => {
+          if (description.includes("unauthorized-domain")) {
+            setMessage(
+              "Google/Apple/LinkedIn redirect needs Firebase authorized domains: add localhost, 127.0.0.1 and securedocs-phi.vercel.app.",
+            );
+          } else if (description.includes("popup-blocked") || description.includes("cancelled-popup")) {
+            setMessage("Provider sign-in was cancelled or blocked.");
+          }
+        }, 0);
+      });
   }, []);
 
   const toggleTheme = () => {
@@ -151,19 +185,7 @@ export default function LoginPage() {
             : new OAuthProvider("oidc.linkedin");
 
       firebaseProvider.setCustomParameters?.({ prompt: "select_account" });
-      const result = await signInWithPopup(firebaseAuth, firebaseProvider);
-      if (!result.user) throw new Error("The provider returned no account.");
-
-      window.localStorage.setItem(
-        "securedocs-firebase-user",
-        JSON.stringify({
-          uid: result.user.uid,
-          email: result.user.email,
-          displayName: result.user.displayName,
-        }),
-      );
-      pulseSpace("secured", 1200);
-      router.push("/");
+      await signInWithRedirect(firebaseAuth, firebaseProvider);
     } catch (error) {
       pulseSpace("error", 1300);
       const description =
