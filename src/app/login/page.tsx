@@ -100,7 +100,7 @@ export default function LoginPage() {
           }
         }, 0);
       });
-  }, []);
+  }, [router]);
 
   const toggleTheme = () => {
     const nextTheme = theme === "light" ? "dark" : "light";
