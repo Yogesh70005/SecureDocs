@@ -184,6 +184,11 @@ export default function Home() {
   const [saveResultToLibrary, setSaveResultToLibrary] = useState(false);
   const [toolUploadName, setToolUploadName] = useState("");
   const [toolUploading, setToolUploading] = useState(false);
+  const [aiTool, setAiTool] = useState("");
+  const [aiSelectedFileId, setAiSelectedFileId] = useState("");
+  const [aiQuery, setAiQuery] = useState("");
+  const [aiOutput, setAiOutput] = useState("");
+  const [aiProcessing, setAiProcessing] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const toolFileInput = useRef<HTMLInputElement>(null);
 
@@ -377,6 +382,15 @@ export default function Home() {
   };
 
   const openTool = (tool: string) => {
+    const aiTools = ["Summarize PDF", "Ask a document", "Extract tables", "Translate PDF"];
+    if (aiTools.includes(tool)) {
+      setAiTool(tool);
+      setAiSelectedFileId("");
+      setAiQuery("");
+      setAiOutput("");
+      setSelectedTool("");
+      return;
+    }
     // TODO: Connect malware/scan-only tools to the backend; do not report them as successful before a real result.
     if (tool === "OCR PDF") setSpaceMode("scanning");
     setSelectedTool(tool);
@@ -404,6 +418,83 @@ export default function Home() {
         pulseSpace("error", 1300);
         showToast(error instanceof Error ? error.message : "Could not save your file.");
       });
+  };
+
+  const runAiTool = async () => {
+    const source = files.find((file) => file.id === Number(aiSelectedFileId));
+    if (!source?.stored) {
+      showToast("Choose a document before running this AI tool.");
+      return;
+    }
+
+    if (aiTool === "Translate PDF") {
+      setAiOutput("Translation needs a configured SecureDocs AI/translation provider. This app cannot translate without the backend.");
+      return;
+    }
+
+    setAiProcessing(true);
+    setAiOutput("");
+    try {
+      const sourceBlob = await readDocument(source.id);
+      if (!sourceBlob) throw new Error("The selected document is missing from browser storage.");
+      const extracted = await convertDocument(sourceBlob, source.name, "PDF to text");
+      const text = await extracted.blob.text();
+      const clean = text.replace(/\s+/g, " ").trim();
+      if (!clean) throw new Error("No readable text was found in this document.");
+
+      if (aiTool === "Summarize PDF") {
+        const sentences = clean
+          .split(/(?<=[.!?])\s+/)
+          .map((sentence) => sentence.trim())
+          .filter((sentence) => sentence.length > 24);
+        setAiOutput(
+          sentences.slice(0, 6).join("\n\n") ||
+            clean.slice(0, 1600),
+        );
+      } else if (aiTool === "Ask a document") {
+        const question = aiQuery.trim();
+        if (!question) throw new Error("Enter a question for this document.");
+        const words = question
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, "")
+          .split(/\s+/)
+          .filter((word) => word.length > 3);
+        const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const matches = lines
+          .map((line) => ({
+            line,
+            score: words.reduce(
+              (score, word) => score + (line.toLowerCase().includes(word) ? 1 : 0),
+              0,
+            ),
+          }))
+          .filter((item) => item.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 8);
+        setAiOutput(
+          matches.length
+            ? `Relevant document text:\n\n${matches.map((item) => item.line).join("\n")}`
+            : "I could not find an exact text match for this question. Try a shorter or more specific phrase.",
+        );
+      } else if (aiTool === "Extract tables") {
+        const rows = text
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.includes("|") || /\s{2,}/.test(line))
+          .slice(0, 30);
+        setAiOutput(
+          rows.length
+            ? rows.join("\n")
+            : "No table-like rows were detected. The PDF may be scanned or contain a complex layout.",
+        );
+      }
+      pulseSpace("secured", 1200);
+    } catch (error) {
+      pulseSpace("error", 1300);
+      setAiOutput(error instanceof Error ? error.message : "AI processing failed.");
+    } finally {
+      setAiProcessing(false);
+    }
   };
 
   const runTool = async () => {
@@ -772,6 +863,54 @@ export default function Home() {
       )}
 
       {isNewFolderOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsNewFolderOpen(false); }}><section className="folder-modal" role="dialog" aria-modal="true" aria-labelledby="folder-modal-title"><button className="modal-close" aria-label="Close dialog" onClick={() => setIsNewFolderOpen(false)}><X size={18} /></button><div className="folder-modal-art"><FolderComponent color="blue" size="sm" /></div><div className="modal-kicker">A PLACE FOR EVERYTHING</div><h2 id="folder-modal-title">Create a folder</h2><p>Give your documents a tidy new home.</p><label className="folder-name-field"><span>Folder name</span><input autoFocus value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") createFolder(); }} placeholder="e.g. Client projects" /></label><LiquidButton className="primary-button folder-create-button" onClick={createFolder}>Create folder <ArrowRight size={15} /></LiquidButton></section></div>}
+
+      {aiTool && (
+        <div className="modal-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setAiTool("");
+        }}>
+          <section className="ai-modal" role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">
+            <button className="modal-close" aria-label="Close AI workspace" onClick={() => setAiTool("")}><X size={18} /></button>
+            <div className="modal-icon"><Sparkles size={21} /></div>
+            <div className="modal-kicker">SECUREDOCS AI WORKSPACE</div>
+            <h2 id="ai-modal-title">{aiTool}</h2>
+            <p>Use readable PDF text from a document. Cloud AI translation and generative providers are not simulated.</p>
+
+            <label className="modal-file-select">
+              <span>Select from your library</span>
+              <select value={aiSelectedFileId} onChange={(event) => setAiSelectedFileId(event.target.value)}>
+                <option value="">Select an uploaded document</option>
+                {files.filter((file) =>
+                  file.stored &&
+                  file.source !== "tool" &&
+                  file.source !== "converted",
+                ).map((file) => <option value={file.id} key={file.id}>{file.name}</option>)}
+              </select>
+            </label>
+
+            {aiTool === "Ask a document" && (
+              <label className="ai-query">
+                <span>Question</span>
+                <input
+                  value={aiQuery}
+                  onChange={(event) => setAiQuery(event.target.value)}
+                  placeholder="What would you like to know?"
+                />
+              </label>
+            )}
+
+            {aiOutput && (
+              <div className="ai-output" role="status">
+                <span>RESULT</span>
+                <pre>{aiOutput}</pre>
+              </div>
+            )}
+
+            <LiquidButton className="primary-button modal-run" disabled={aiProcessing} onClick={() => void runAiTool()}>
+              {aiProcessing ? <><span className="spinner" /> Processing...</> : <>Run {aiTool} <ArrowRight size={15} /></>}
+            </LiquidButton>
+          </section>
+        </div>
+      )}
 
       {previewFile && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewFile(null); }}><section className="preview-modal" role="dialog" aria-modal="true" aria-labelledby="preview-title"><div className="preview-modal-top"><div><span className="modal-kicker">DOCUMENT PREVIEW</span><h2 id="preview-title">{previewFile.name}</h2></div><button className="modal-close" aria-label="Close preview" onClick={() => setPreviewFile(null)}><X size={18} /></button></div><div className="preview-stage"><FileArtwork file={previewFile} /><div className="preview-paper"><div className="preview-paper-title" /><div className="preview-paper-subtitle" /><div className="preview-paper-line" /><div className="preview-paper-line" /><div className="preview-paper-line short" /><div className="preview-paper-block" /><div className="preview-paper-line" /><div className="preview-paper-line short" /></div></div><div className="preview-modal-bottom"><span><LockKeyhole size={14} /> Private to you</span><div><button className="secondary-button" onClick={() => { setPreviewFile(null); showToast("Download started"); }}><ArrowDownToLine size={15} /> Download</button><LiquidButton className="primary-button" onClick={() => { const name = previewFile.name; setPreviewFile(null); openTool(`Edit ${name}`); }}>Open document <ArrowRight size={14} /></LiquidButton></div></div></section></div>}
 
